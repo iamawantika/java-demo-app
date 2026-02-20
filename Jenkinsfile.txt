@@ -1,13 +1,14 @@
 pipeline {
     agent any
 
+    environment {
+        APP_NAME = "java-demo-app"
+        DOCKER_IMAGE = "iamawantika/java-demo-app"
+    }
+
     tools {
         maven 'Maven'
         jdk 'JDK17'
-    }
-
-    environment {
-        APP_NAME = "java-demo-app"
     }
 
     stages {
@@ -19,7 +20,13 @@ pipeline {
             }
         }
 
-        stage('Build with Maven') {
+        stage('Build & Test') {
+            steps {
+                sh 'mvn clean test'
+            }
+        }
+
+        stage('Package Application') {
             steps {
                 sh 'mvn clean package -DskipTests'
             }
@@ -30,14 +37,48 @@ pipeline {
                 archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
             }
         }
+
+        stage('Build Docker Image') {
+            steps {
+                sh '''
+                  docker build -t $DOCKER_IMAGE:latest .
+                '''
+            }
+        }
+
+        stage('Docker Login') {
+            when {
+                expression { env.DOCKER_USERNAME != null }
+            }
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub-creds',
+                    usernameVariable: 'DOCKER_USERNAME',
+                    passwordVariable: 'DOCKER_PASSWORD'
+                )]) {
+                    sh 'docker login -u $DOCKER_USERNAME -p $DOCKER_PASSWORD'
+                }
+            }
+        }
+
+        stage('Push Docker Image') {
+            when {
+                expression { env.DOCKER_USERNAME != null }
+            }
+            steps {
+                sh '''
+                  docker push $DOCKER_IMAGE:latest
+                '''
+            }
+        }
     }
 
     post {
         success {
-            echo "✅ Build successful!"
+            echo '✅ CI/CD Pipeline completed successfully'
         }
         failure {
-            echo "❌ Build failed!"
+            echo '❌ Pipeline failed'
         }
     }
 }
